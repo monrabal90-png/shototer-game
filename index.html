@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0b0f14">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>CamShooter</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- Cámara compartida por todas las pantallas -->
+<video id="video" playsinline muted autoplay></video>
+<canvas id="overlay"></canvas>
+
+<!-- INICIO -->
+<section id="scr-home" class="screen active">
+  <div class="panel">
+    <h1>CAM<span>SHOOTER</span></h1>
+    <p class="sub">Shooter con la cámara del móvil. Tus amigos son los enemigos.</p>
+    <label>Tu nombre
+      <input id="in-name" maxlength="14" placeholder="Ej: Victor" autocomplete="off">
+    </label>
+    <div class="tiny" style="text-align:left">Tu arma</div>
+    <div id="weapons" class="weapons">
+      <button data-w="glock"><b>Rápida</b><small>15 balas · 5 tiros = baja</small></button>
+      <button data-w="pistola"><b>Equilibrada</b><small>8 balas · 3 tiros = baja</small></button>
+      <button data-w="revolver"><b>Potente</b><small>6 balas · 2 tiros = baja</small></button>
+    </div>
+    <button id="btn-host" class="big">Crear partida</button>
+    <div class="row">
+      <input id="in-code" maxlength="4" placeholder="CÓDIGO" autocomplete="off">
+      <button id="btn-join">Unirse</button>
+    </div>
+    <p class="tiny">Al crear o unirte a una partida te pedirá la foto de cuerpo entero.</p>
+    <button id="btn-ducks" class="ghost">🦆 Entrenamiento con patos</button>
+    <button id="btn-practice" class="ghost">Modo práctica (solo)</button>
+    <p class="tiny">En práctica no hay foto: cualquier persona cuenta como objetivo.</p>
+    <p id="home-msg" class="msg"></p>
+    <p id="model-status" class="tiny">Cargando IA de detección…</p>
+  </div>
+</section>
+
+<!-- REGISTRO: FOTO DE CUERPO ENTERO -->
+<section id="scr-register" class="screen">
+  <div class="topbar">
+    <b>Foto de cuerpo entero</b>
+    <span class="tiny">Que se te vea de la cabeza a los pies, con buena luz.</span>
+  </div>
+  <div id="reg-frame"></div>
+  <div id="reg-count"></div>
+  <div class="bottombar">
+    <button id="btn-flip" class="ghost">Cambiar cámara</button>
+    <button id="btn-snap" class="big">Hacer foto</button>
+  </div>
+  <div id="reg-review" class="modal hidden">
+    <div class="panel">
+      <p>¿Usamos esta foto?</p>
+      <img id="reg-thumb" alt="">
+      <p id="reg-info" class="tiny"></p>
+      <div class="row">
+        <button id="btn-retake" class="ghost">Repetir</button>
+        <button id="btn-accept">Usar esta foto</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- SALA DE ESPERA -->
+<section id="scr-lobby" class="screen">
+  <div class="panel">
+    <p class="tiny">Código de la partida</p>
+    <div id="lobby-code" class="code">----</div>
+    <p class="tiny">Tus amigos abren esta misma web, ponen el código y se hacen su foto.</p>
+    <div id="lobby-players" class="players"></div>
+    <label id="lbl-kills">Bajas para ganar
+      <select id="sel-kills"><option>3</option><option selected>5</option><option>10</option><option>20</option></select>
+    </label>
+    <button id="btn-start" class="big">Empezar partida</button>
+    <p id="lobby-msg" class="msg"></p>
+  </div>
+</section>
+
+<!-- JUEGO -->
+<section id="scr-game" class="screen">
+  <div id="hud-top">
+    <div id="hp-wrap"><div id="hp-bar"></div><span id="hp-text">100</span></div>
+    <div id="score-mini"></div>
+  </div>
+  <div id="feed"></div>
+  <div id="crosshair"><i></i><i></i><i></i><i></i></div>
+  <div id="hitmark">✕</div>
+  <div id="toast"></div>
+  <canvas id="ducks"></canvas>
+  <canvas id="fx"></canvas>
+  <div id="ammo"></div>
+  <button id="btn-reload" class="round small">⟳</button>
+  <button id="btn-fire" class="round">FUEGO</button>
+  <button id="btn-board" class="round small">☰</button>
+  <button id="btn-exit" class="round small"><span id="exit-fill"></span><span class="lbl">⏻</span></button>
+  <div id="exit-hint">Mantén pulsado para salir</div>
+  <div id="dead" class="modal hidden">
+    <div class="panel">
+      <h2>¡Eliminado!</h2>
+      <p id="dead-by"></p>
+      <p>Reapareces en <b id="dead-count">5</b></p>
+    </div>
+  </div>
+  <div id="board" class="modal hidden">
+    <div class="panel">
+      <h2 id="board-title">Marcador</h2>
+      <div id="board-list" class="players"></div>
+      <button id="btn-again" class="big hidden">Otra partida</button>
+      <button id="btn-board-close" class="ghost">Cerrar</button>
+    </div>
+  </div>
+</section>
+
+<script src="lib/tf.min.js"></script>
+<script src="lib/coco-ssd.min.js"></script>
+<script src="lib/peerjs.min.js"></script>
+<script src="ducks.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

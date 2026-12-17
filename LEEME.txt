@@ -1,0 +1,24 @@
+CAMSHOOTER - prototipo
+
+Cómo publicarlo (gratis, 2 minutos):
+1. Entra en https://app.netlify.com/drop desde el ordenador.
+2. Arrastra ESTA carpeta entera (shooter-camara) a la página.
+3. Netlify te da un enlace https://....netlify.app. Ábrelo en los móviles.
+   (Crea una cuenta gratis en Netlify para que el enlace no caduque.)
+
+La cámara solo funciona con https, por eso no vale abrir index.html directamente.
+
+Cómo se juega:
+- Uno pulsa "Crear partida", se hace la foto de cuerpo entero y le sale un código.
+- Los demás ponen su nombre y el código, pulsan "Unirse" y se hacen su foto.
+- El creador pulsa "Empezar". Apunta con la mira a un amigo y pulsa FUEGO.
+- Antes de empezar eliges arma: Rápida (15 balas, 5 impactos = baja), Equilibrada (8 balas, 3 impactos) o Potente (6 balas, 2 impactos). Reapareces a los 5 segundos. Gana quien llegue antes a las bajas elegidas.
+- Para salir de la partida, mantén pulsado el botón ⏻ (arriba a la derecha) durante 1,5 segundos.
+
+Consejos: cada jugador con ropa de un color distinto, buena luz, y mejor todos en la misma wifi.
+
+Entrenamiento con patos:
+- Pulsa "Entrenamiento con patos". Tienes 60 segundos para cazar todos los que puedas.
+- Gira el móvil para apuntar: los patos están "a tu alrededor" y las flechas del borde te dicen hacia dónde girar.
+- Si tu móvil no tiene giroscopio (o no das permiso), los patos cruzan la pantalla y disparas tocándolos.
+- Pato normal 100 puntos, pato dorado 300. Las rachas suman extra. Se guarda tu récord.
