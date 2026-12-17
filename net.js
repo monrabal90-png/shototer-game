@@ -18,7 +18,8 @@
   'use strict';
   const BROKERS = (Array.isArray(window.CAMSHOOTER_BROKERS) && window.CAMSHOOTER_BROKERS.length)
     ? window.CAMSHOOTER_BROKERS
-    : ['wss://broker.hivemq.com:8884/mqtt', 'wss://broker.emqx.io:8084/mqtt', 'wss://test.mosquitto.org:8081/mqtt'];
+    // primero uno por el puerto 443 (el de las webs normales), que casi ninguna red bloquea
+    : ['wss://mqtt.eclipseprojects.io:443/mqtt', 'wss://broker.hivemq.com:8884/mqtt', 'wss://broker.emqx.io:8084/mqtt', 'wss://test.mosquitto.org:8081/mqtt'];
   const PING_MS = 4000, LOST_MS = 16000;
 
   const enc = new TextEncoder(), dec = new TextDecoder();
