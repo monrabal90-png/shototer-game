@@ -15,9 +15,9 @@
     reloadMs: 1500,
     fireCooldownMs: 280,
     respawnMs: 5000,
-    matchThreshold: 0.72,   // parecido mínimo (0-1) para reconocer a un jugador
-    minScore: 0.35,          // confianza mínima de la IA para "persona"
-    aimMargin: 0.04,         // margen extra alrededor de la persona para contar impacto
+    matchThreshold: 0.8,    // parecido mínimo (0-1) para reconocer a un jugador
+    minScore: 0.3,           // confianza mínima de la IA para "persona"
+    aimMargin: 0.06,         // margen extra alrededor de la persona para contar impacto
   };
 
   // ---------- Armas ----------
@@ -160,10 +160,19 @@
     return {
       torso: histRegion(data, W, H, 0.25, 0.75, 0.2, 0.52),
       legs: histRegion(data, W, H, 0.28, 0.72, 0.56, 0.9),
+      body: histRegion(data, W, H, 0.22, 0.78, 0.12, 0.95),   // todo el cuerpo junto
     };
   }
   function bhatta(p, q) { let s = 0; for (let i = 0; i < p.length; i++) s += Math.sqrt(p[i] * q[i]); return s; }
-  function similarity(a, b) { return 0.62 * bhatta(a.torso, b.torso) + 0.38 * bhatta(a.legs, b.legs); }
+  // Parecido entre dos personas. Se mira por zonas (torso / piernas) y también el cuerpo entero,
+  // y además el torso visto contra el cuerpo entero, por si solo se ve una parte (de cerca, tapado, cortado).
+  function similarity(a, b) {
+    const zones = 0.62 * bhatta(a.torso, b.torso) + 0.38 * bhatta(a.legs, b.legs);
+    if (!a.body || !b.body) return zones;
+    const whole = bhatta(a.body, b.body);
+    const partial = Math.max(bhatta(a.body, b.torso), bhatta(a.torso, b.body)) * 0.97;
+    return Math.max(zones, whole, partial);
+  }
 
   // Compara una persona con los jugadores registrados (menos yo).
   function identify(sig) {
@@ -173,7 +182,12 @@
       const sc = similarity(sig, p.sig);
       if (sc > bestScore) { bestScore = sc; best = id; }
     }
-    return bestScore >= CFG.matchThreshold ? { id: best, score: bestScore } : { id: null, score: bestScore };
+    if (bestScore >= CFG.matchThreshold) return { id: best, score: bestScore };
+    // Si solo hay un rival posible (por ejemplo, partida de 2), cualquier persona en la mira es él
+    const rivals = Object.keys(state.roster).filter((id) => id !== state.myId &&
+      !(state.gameMode === 'teams' && state.roster[id].team === (state.roster[state.myId] || {}).team));
+    if (rivals.length === 1 && Object.keys(state.roster).length === 2) return { id: rivals[0], score: bestScore, solo: true };
+    return { id: null, score: bestScore };
   }
 
   // ---------- Registro con foto ----------
@@ -664,7 +678,15 @@
         color = st && st.alive === false ? '#888' : mate ? '#4dd2ff' : '#ff3b3b';
         label = (mate ? '🛡 ' : '') + nameOf(d.match.id) + (st ? (st.alive === false ? '  fuera' : '  ' + st.hp + '♥') : '');
       } else label = '¿?';
-      octx.strokeStyle = color; octx.lineWidth = d === aimed ? 4 : 2;
+      // recuadro del cuerpo entero: relleno suave + borde fino + esquinas marcadas
+      octx.save();
+      octx.globalAlpha = d === aimed ? 0.28 : 0.14;
+      octx.fillStyle = color;
+      octx.fillRect(X, Y, Wd, Hd);
+      octx.globalAlpha = 0.7; octx.lineWidth = 1.5; octx.strokeStyle = color;
+      octx.strokeRect(X, Y, Wd, Hd);
+      octx.restore();
+      octx.strokeStyle = color; octx.lineWidth = d === aimed ? 5 : 3;
       cornerBox(X, Y, Wd, Hd);
       if (label) {
         octx.save();
