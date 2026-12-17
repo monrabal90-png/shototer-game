@@ -74,6 +74,13 @@
     <div id="lobby-code" class="code">----</div>
     <p class="tiny">Tus amigos abren esta misma web, ponen el código y se hacen su foto.</p>
     <div id="lobby-players" class="players"></div>
+    <button id="btn-team" class="hidden">Cambiar de equipo</button>
+    <label id="lbl-mode">Modo de juego
+      <select id="sel-mode"><option value="ffa">Todos contra todos</option><option value="teams">Por equipos (3 rondas)</option></select>
+    </label>
+    <label id="lbl-life">Daño
+      <select id="sel-life"><option value="life">Con vida (según el arma)</option><option value="one">Un solo disparo</option></select>
+    </label>
     <label id="lbl-kills">Bajas para ganar
       <select id="sel-kills"><option>3</option><option selected>5</option><option>10</option><option>20</option></select>
     </label>
@@ -98,15 +105,14 @@
   <button id="btn-reload" class="round small">⟳</button>
   <button id="btn-fire" class="round">FUEGO</button>
   <button id="btn-board" class="round small">☰</button>
-  <button id="btn-exit" class="round small"><span id="exit-fill"></span><span class="lbl">⏻</span></button>
+  <button id="btn-exit" class="round small"><div id="exit-fill"></div><span class="lbl">⏻</span></button>
   <div id="exit-hint">Mantén pulsado para salir</div>
-  <div id="dead" class="modal hidden">
-    <div class="panel">
-      <h2>¡Eliminado!</h2>
-      <p id="dead-by"></p>
-      <p>Reapareces en <b id="dead-count">5</b></p>
-    </div>
+  <div id="dead" class="hidden">
+    <div class="stamp">ELIMINADO</div>
+    <p id="dead-by"></p>
+    <p id="dead-respawn">Reapareces en <b id="dead-count">5</b></p>
   </div>
+  <div id="killbanner"><div class="skull">☠</div><div class="kb-text"></div></div>
   <div id="board" class="modal hidden">
     <div class="panel">
       <h2 id="board-title">Marcador</h2>

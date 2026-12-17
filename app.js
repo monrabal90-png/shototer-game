@@ -59,6 +59,9 @@
     phase: 'lobby',      // 'lobby' | 'playing' | 'ended'
     uiPhase: 'lobby',
     killsToWin: 5,
+    gameMode: 'ffa',     // 'ffa' | 'teams'
+    oneShot: false,
+    round: 1, roundWins: { A: 0, B: 0 }, winnerTeam: null,
     winner: null,
     weapon: localStorage.getItem('cs-weapon') in WEAPONS ? localStorage.getItem('cs-weapon') : 'glock',
     ammo: CFG.magazine,
@@ -307,7 +310,10 @@
     clientHandle(msg);
   }
   function sendRoster() { broadcast({ t: 'roster', roster: state.roster }); }
-  function sendStats() { broadcast({ t: 'stats', stats: state.stats, phase: state.phase, killsToWin: state.killsToWin, winner: state.winner }); }
+  function sendStats() { broadcast({ t: 'stats', stats: state.stats, phase: state.phase, killsToWin: state.killsToWin, winner: state.winner, gameMode: state.gameMode, oneShot: state.oneShot, round: state.round, roundWins: state.roundWins, winnerTeam: state.winnerTeam }); }
+  const TEAM_NAME = { A: 'Rojo', B: 'Azul' };
+  function teamOf(id) { return state.roster[id] && state.roster[id].team; }
+  function smallerTeam() { const n = { A: 0, B: 0 }; Object.values(state.roster).forEach((p) => p.team && n[p.team]++); return n.A <= n.B ? 'A' : 'B'; }
 
   function freshStats() { return { hp: CFG.maxHp, kills: 0, deaths: 0, alive: true }; }
 
@@ -315,22 +321,26 @@
     if (!msg || typeof msg !== 'object') return;
     if (msg.t === 'join') {
       if (Object.keys(state.roster).length >= 12) return;
-      state.roster[from] = { name: String(msg.name || 'Jugador').slice(0, 14), sig: msg.sig, thumb: msg.thumb };
+      state.roster[from] = { name: String(msg.name || 'Jugador').slice(0, 14), sig: msg.sig, thumb: msg.thumb, team: smallerTeam() };
       state.stats[from] = freshStats();
-      if (state.phase !== 'lobby') state.stats[from].hp = CFG.maxHp;
+      // en equipos, si se une a media ronda espera a la siguiente
+      if (state.gameMode === 'teams' && state.phase !== 'lobby') state.stats[from].alive = false;
       sendRoster(); sendStats();
       broadcast({ t: 'feed', text: state.roster[from].name + ' se ha unido' });
     } else if (msg.t === 'shot') {
       if (state.phase !== 'playing') return;
       const sh = state.stats[from], tg = state.stats[msg.target];
       if (!sh || !tg || from === msg.target || !sh.alive || !tg.alive) return;
+      if (state.gameMode === 'teams' && teamOf(from) === teamOf(msg.target)) return;   // sin fuego amigo
       const wpn = WEAPONS[msg.weapon] || WEAPONS.glock;
-      tg.hp = Math.max(0, tg.hp - wpn.damage);
+      tg.hp = Math.max(0, tg.hp - (state.oneShot ? CFG.maxHp : wpn.damage));
       broadcast({ t: 'hit', shooter: from, target: msg.target, hp: tg.hp });
       if (tg.hp <= 0) {
         tg.alive = false; tg.deaths++; sh.kills++;
         broadcast({ t: 'kill', shooter: from, target: msg.target });
-        if (sh.kills >= state.killsToWin) {
+        if (state.gameMode === 'teams') {
+          checkRoundEnd();   // en equipos no se reaparece hasta la siguiente ronda
+        } else if (sh.kills >= state.killsToWin) {
           state.phase = 'ended'; state.winner = from;
         } else {
           setTimeout(() => {
@@ -345,15 +355,52 @@
     } else if (msg.t === 'start' && from === 'host') {
       state.killsToWin = msg.killsToWin || 5;
       state.phase = 'playing'; state.winner = null;
+      state.round = 1; state.roundWins = { A: 0, B: 0 }; state.winnerTeam = null;
       for (const id of Object.keys(state.stats)) state.stats[id] = freshStats();
       sendStats();
+    } else if (msg.t === 'settings' && from === 'host') {
+      if (state.phase === 'playing' || state.phase === 'roundEnd') return;
+      state.gameMode = msg.gameMode === 'teams' ? 'teams' : 'ffa';
+      state.oneShot = !!msg.oneShot;
+      sendStats();
+    } else if (msg.t === 'team') {
+      if (state.phase === 'playing' || state.phase === 'roundEnd' || !state.roster[from]) return;
+      state.roster[from].team = state.roster[from].team === 'A' ? 'B' : 'A';
+      sendRoster();
     }
+  }
+
+  // --- Equipos: fin de ronda cuando un equipo se queda sin nadie vivo ---
+  function checkRoundEnd() {
+    if (state.gameMode !== 'teams' || state.phase !== 'playing') return;
+    const alive = { A: 0, B: 0 };
+    for (const id of Object.keys(state.stats)) { const t = teamOf(id); if (t && state.stats[id].alive) alive[t]++; }
+    if (alive.A > 0 && alive.B > 0) return;
+    const win = alive.A > 0 ? 'A' : 'B';
+    state.roundWins[win]++;
+    broadcast({ t: 'round', winTeam: win, round: state.round, roundWins: state.roundWins });
+    if (state.roundWins[win] >= 2 || state.round >= 3) {
+      state.phase = 'ended';
+      state.winnerTeam = state.roundWins.A > state.roundWins.B ? 'A' : 'B';
+      sendStats();
+      return;
+    }
+    state.phase = 'roundEnd';
+    sendStats();
+    setTimeout(() => {
+      if (state.phase !== 'roundEnd') return;
+      state.round++;
+      for (const id of Object.keys(state.stats)) Object.assign(state.stats[id], { hp: CFG.maxHp, alive: true });
+      state.phase = 'playing';
+      sendStats();
+    }, 6000);
   }
   function removePlayer(id) {
     if (!state.roster[id]) return;
     const name = state.roster[id].name;
     delete state.roster[id]; delete state.stats[id]; delete conns[id];
     sendRoster(); sendStats();
+    checkRoundEnd();
     broadcast({ t: 'feed', text: name + ' se ha ido' });
   }
 
@@ -366,9 +413,11 @@
         // uiPhase aparte: en el anfitrión "phase" ya lo ha cambiado su propia lógica
         const prevPhase = state.uiPhase;
         state.stats = msg.stats; state.phase = msg.phase; state.killsToWin = msg.killsToWin; state.winner = msg.winner;
+        Object.assign(state, { gameMode: msg.gameMode || 'ffa', oneShot: !!msg.oneShot, round: msg.round || 1, roundWins: msg.roundWins || { A: 0, B: 0 }, winnerTeam: msg.winnerTeam });
         state.uiPhase = msg.phase;
-        if (state.phase === 'playing' && prevPhase !== 'playing') enterGame();
-        if (state.phase === 'ended' && prevPhase !== 'ended') showEnd();
+        if (state.phase === 'playing' && prevPhase === 'roundEnd') { $('board').classList.add('hidden'); setDeadFx(false); state.ammo = WEAPONS[state.weapon].magazine; state.reloading = false; toast('¡Ronda ' + state.round + '!'); beep(880, 0.2); }
+        else if (state.phase === 'playing' && prevPhase !== 'playing') enterGame();
+        if (state.phase === 'ended' && prevPhase !== 'ended') setTimeout(showEnd, 1800);
         renderLobby(); renderHud(); renderScores();
         break;
       }
@@ -378,12 +427,27 @@
         break;
       case 'kill': {
         const s = nameOf(msg.shooter), v = nameOf(msg.target);
-        feed(s + ' 🔫 ' + v);
+        feed(s + ' ☠ ' + v);
         if (msg.target === state.myId) showDead(s);
-        if (msg.shooter === state.myId) { toast('¡Has eliminado a ' + v + '!'); beep(220, 0.25, 'square'); }
+        if (msg.shooter === state.myId) killBanner(v);
         break;
       }
       case 'feed': feed(msg.text); break;
+      case 'round': {
+        if (msg.roundWins) state.roundWins = msg.roundWins;
+        // se espera un poco para que se vea la animación de la última baja
+        setTimeout(() => {
+          const mine = teamOf(state.myId) === msg.winTeam;
+          if (state.phase === 'ended') return;   // si ya terminó la partida, se muestra el resultado final
+          setDeadFx(false);
+          $('board-title').innerHTML = (mine ? '¡Ronda ganada!' : 'Ronda perdida') + '<br><small>Ronda ' + msg.round + ' para el equipo <span class="team-' + msg.winTeam + '">' + TEAM_NAME[msg.winTeam] + '</span></small>';
+          renderScores();
+          $('btn-again').classList.add('hidden');
+          $('board').classList.remove('hidden');
+          beep(mine ? 660 : 200, 0.3);
+        }, 1800);
+        break;
+      }
     }
   }
   function nameOf(id) { return (state.roster[id] && state.roster[id].name) || '?'; }
@@ -475,7 +539,7 @@
     try {
       if (state.mode === 'host') {
         await startHost();
-        state.roster.host = { name: state.name, sig: state.mySig, thumb: state.myThumb };
+        state.roster.host = { name: state.name, sig: state.mySig, thumb: state.myThumb, team: 'A' };
         state.stats.host = freshStats();
         sendRoster(); sendStats();
       } else {
@@ -489,28 +553,43 @@
     const isHost = state.mode === 'host';
     $('btn-start').classList.toggle('hidden', !isHost);
     $('lbl-kills').classList.toggle('hidden', !isHost);
+    $('lbl-mode').classList.toggle('hidden', !isHost);
+    $('lbl-life').classList.toggle('hidden', !isHost);
     renderLobby();
   }
 
   function renderLobby() {
     const ids = Object.keys(state.roster);
-    $('lobby-players').innerHTML = ids.map((id) => {
+    const teams = state.gameMode === 'teams';
+    const row = (id) => {
       const p = state.roster[id];
       return '<div class="player' + (id === state.myId ? ' me' : '') + '"><img src="' + (p.thumb || '') + '" alt=""><span class="n">' + esc(p.name) + '</span>' + (id === 'host' ? '<span class="s">anfitrión</span>' : '') + '</div>';
-    }).join('');
-    $('btn-start').disabled = ids.length < 2;
+    };
+    $('lobby-players').innerHTML = teams
+      ? ['A', 'B'].map((t) => '<div class="teamhead team-' + t + '">Equipo ' + TEAM_NAME[t] + '</div>' + ids.filter((id) => teamOf(id) === t).map(row).join('')).join('')
+      : ids.map(row).join('');
+    $('btn-team').classList.toggle('hidden', !teams);
+    $('lbl-kills').classList.toggle('hidden', state.mode !== 'host' || teams);
+    $('sel-mode').value = state.gameMode; $('sel-life').value = state.oneShot ? 'one' : 'life';
+    const n = { A: 0, B: 0 }; ids.forEach((id) => teamOf(id) && n[teamOf(id)]++);
+    const teamsOk = !teams || (n.A > 0 && n.B > 0);
+    $('btn-start').disabled = ids.length < 2 || !teamsOk;
+    const rules = (teams ? 'Por equipos, 3 rondas' : 'Todos contra todos') + ' · ' + (state.oneShot ? 'un solo disparo' : 'con vida');
     if (state.mode === 'host' && ids.length < 2) $('lobby-msg').textContent = 'Código: ' + state.code + '. Esperando a otro jugador…';
-    else if (state.mode === 'host') $('lobby-msg').textContent = 'Cuando estéis todos, pulsa Empezar.';
+    else if (state.mode === 'host' && !teamsOk) $('lobby-msg').textContent = 'Cada equipo necesita al menos un jugador.';
+    else if (state.mode === 'host') $('lobby-msg').textContent = rules + '. Cuando estéis todos, pulsa Empezar.';
+    else if (state.mode === 'client') $('lobby-msg').textContent = rules + '. Esperando a que el anfitrión empiece…';
   }
 
   async function enterGame() {
     show('game');
     $('board').classList.add('hidden');
-    $('dead').classList.add('hidden');
+    setDeadFx(false);
     state.ammo = WEAPONS[state.weapon].magazine; state.reloading = false;
     try { await startCamera('environment'); } catch (e) { return cameraError(e); }
     renderHud(); renderScores();
     document.body.classList.toggle('ducks-mode', state.mode === 'ducks');
+    document.body.classList.toggle('solo-mode', state.mode === 'ducks' || state.mode === 'practice');
     if (state.mode === 'ducks') startDuckRound();
     else detectLoop();
   }
@@ -580,8 +659,9 @@
       else if (state.mode === 'practice') { color = '#ff3b3b'; label = 'OBJETIVO'; }
       else if (d.match && d.match.id) {
         const st = state.stats[d.match.id];
-        color = st && st.alive === false ? '#888' : '#ff3b3b';
-        label = nameOf(d.match.id) + (st ? '  ' + st.hp + '♥' : '');
+        const mate = state.gameMode === 'teams' && teamOf(d.match.id) === teamOf(state.myId);
+        color = st && st.alive === false ? '#888' : mate ? '#4dd2ff' : '#ff3b3b';
+        label = (mate ? '🛡 ' : '') + nameOf(d.match.id) + (st ? (st.alive === false ? '  fuera' : '  ' + st.hp + '♥') : '');
       } else label = '¿?';
       octx.strokeStyle = color; octx.lineWidth = d === aimed ? 4 : 2;
       cornerBox(X, Y, Wd, Hd);
@@ -640,7 +720,8 @@
         // Huella con el fotograma actual para ser lo más exacto posible
         const sig = signature(video, d.bbox);
         const m = identify(sig);
-        if (m.id) send({ t: 'shot', target: m.id, weapon: state.weapon });
+        if (m.id && state.gameMode === 'teams' && teamOf(m.id) === teamOf(state.myId)) toast('¡Es de tu equipo!');
+        else if (m.id) send({ t: 'shot', target: m.id, weapon: state.weapon });
         else toast('Persona no reconocida');
       }
     }
@@ -662,7 +743,7 @@
       $('hp-bar').style.width = (me.hp / CFG.maxHp * 100) + '%';
       $('hp-bar').classList.toggle('low', me.hp <= 25);
       $('hp-text').textContent = me.hp;
-      if (me.alive && !$('dead').classList.contains('hidden')) $('dead').classList.add('hidden');
+      if (me.alive && document.body.classList.contains('is-dead')) setDeadFx(false);
     } else {
       $('hp-bar').style.width = '100%'; $('hp-text').textContent = state.mode === 'ducks' ? 'Entrenamiento' : 'Práctica';
     }
@@ -680,23 +761,63 @@
       return;
     }
     const ids = sortedIds();
-    $('score-mini').innerHTML = '<b>A ' + state.killsToWin + ' bajas</b><br>' + ids.slice(0, 4).map((id) => esc(nameOf(id)) + ' ' + state.stats[id].kills).join('<br>');
-    $('board-list').innerHTML = ids.map((id, i) => {
+    const row = (id) => {
       const p = state.roster[id], s = state.stats[id];
-      return '<div class="player' + (id === state.myId ? ' me' : '') + '"><b>' + (i + 1) + '</b><img src="' + (p.thumb || '') + '" alt=""><span class="n">' + esc(p.name) + '</span><span class="s">' + s.kills + ' bajas · ' + s.deaths + ' muertes</span></div>';
-    }).join('');
+      return '<tr class="' + (id === state.myId ? 'me' : '') + (s.alive ? '' : ' out') + '"><td><img src="' + (p.thumb || '') + '" alt="">' + esc(p.name) + (id === state.myId ? ' (tú)' : '') + '</td>' +
+        '<td class="' + (s.alive ? 'st-ok' : 'st-out') + '">' + (s.alive ? (state.oneShot ? 'vivo' : s.hp + '♥') : (state.gameMode === 'teams' ? '☠ fuera' : '☠')) + '</td><td>' + s.kills + '</td><td>' + s.deaths + '</td></tr>';
+    };
+    const head = '<tr><th>Jugador</th><th>Estado</th><th>Bajas</th><th>Muertes</th></tr>';
+    if (state.gameMode === 'teams') {
+      const alive = { A: 0, B: 0 };
+      ids.forEach((id) => { const t = teamOf(id); if (t && state.stats[id].alive) alive[t]++; });
+      $('score-mini').innerHTML = '<b>Ronda ' + state.round + '/3</b><br><span class="team-A">Rojo ' + state.roundWins.A + '</span> - <span class="team-B">' + state.roundWins.B + ' Azul</span><br>Vivos: <span class="team-A">' + alive.A + '</span> vs <span class="team-B">' + alive.B + '</span>';
+      const left = Math.max(0, 3 - state.round);
+      const pl = (n, s, p) => n + ' ' + (n === 1 ? s : p);
+      $('board-list').innerHTML = '<div class="sbinfo">Ronda ' + state.round + ' de 3 · ' + (state.phase === 'ended' ? 'partida terminada' : 'después de esta ' + (left === 1 ? 'queda 1' : 'quedan ' + left) + ' como máximo') + '<br>Gana el primer equipo que llegue a 2 rondas</div>' +
+        '<table class="sb">' + ['A', 'B'].map((t) => {
+          const kills = ids.filter((id) => teamOf(id) === t).reduce((n, id) => n + state.stats[id].kills, 0);
+          return '<tr class="teamrow"><td colspan="4" class="team-' + t + '">Equipo ' + TEAM_NAME[t] + ' · ' + state.roundWins[t] + (state.roundWins[t] === 1 ? ' ronda' : ' rondas') + ' · ' + pl(alive[t], 'vivo', 'vivos') + ' · ' + pl(kills, 'baja', 'bajas') + '</td></tr>' + head +
+            ids.filter((id) => teamOf(id) === t).map(row).join('');
+        }).join('') + '</table>';
+      return;
+    }
+    $('score-mini').innerHTML = '<b>A ' + state.killsToWin + ' bajas</b><br>' + ids.slice(0, 4).map((id) => esc(nameOf(id)) + ' ' + state.stats[id].kills).join('<br>');
+    $('board-list').innerHTML = '<div class="sbinfo">Gana el primero que llegue a ' + state.killsToWin + ' bajas</div><table class="sb">' + head + ids.map(row).join('') + '</table>';
   }
   function openBoard() { if (state.mode === 'practice' || state.mode === 'ducks') return; renderScores(); $('board-title').textContent = 'Marcador'; $('btn-again').classList.add('hidden'); $('board').classList.remove('hidden'); }
   function showEnd() {
     renderScores();
-    $('dead').classList.add('hidden');
-    $('board-title').textContent = state.winner === state.myId ? '🏆 ¡Has ganado!' : '🏆 Gana ' + nameOf(state.winner);
+    setDeadFx(false);
+    if (state.gameMode === 'teams') {
+      const t = state.winnerTeam;
+      $('board-title').innerHTML = (teamOf(state.myId) === t ? '🏆 ¡Tu equipo gana!' : '🏆 Gana el equipo <span class="team-' + t + '">' + TEAM_NAME[t] + '</span>') + '<br><small>' + state.roundWins.A + ' - ' + state.roundWins.B + ' en rondas</small>';
+    } else $('board-title').textContent = state.winner === state.myId ? '🏆 ¡Has ganado!' : '🏆 Gana ' + nameOf(state.winner);
     $('btn-again').classList.toggle('hidden', state.mode !== 'host');
     $('board').classList.remove('hidden');
   }
+  // Animación de baja para quien dispara
+  let kbT;
+  function killBanner(victim) {
+    const kb = $('killbanner');
+    kb.querySelector('.kb-text').textContent = '¡Has eliminado a ' + victim + '!';
+    kb.classList.remove('show'); void kb.offsetWidth; kb.classList.add('show');
+    clearTimeout(kbT); kbT = setTimeout(() => kb.classList.remove('show'), 1700);
+    if (navigator.vibrate) navigator.vibrate([40, 30, 40]);
+    beep(523, 0.1, 'square'); setTimeout(() => beep(784, 0.18, 'square'), 110);
+  }
+  // Animación de eliminado para quien muere
+  function setDeadFx(on) {
+    document.body.classList.toggle('is-dead', on);
+    $('dead').classList.toggle('hidden', !on);
+  }
   function showDead(by) {
     $('dead-by').textContent = 'Te ha eliminado ' + by;
-    $('dead').classList.remove('hidden');
+    document.body.classList.remove('is-dead'); void document.body.offsetWidth;
+    setDeadFx(true);
+    if (navigator.vibrate) navigator.vibrate([200, 80, 400]);
+    beep(300, 0.25, 'sawtooth'); setTimeout(() => beep(180, 0.35, 'sawtooth'), 220); setTimeout(() => beep(90, 0.6, 'sawtooth'), 500);
+    if (state.gameMode === 'teams') { $('dead-respawn').textContent = 'Estás fuera hasta la siguiente ronda. Tu equipo sigue jugando.'; return; }
+    $('dead-respawn').innerHTML = 'Reapareces en <b id="dead-count">5</b>';
     let n = Math.round(CFG.respawnMs / 1000);
     $('dead-count').textContent = n;
     const iv = setInterval(() => { n--; $('dead-count').textContent = Math.max(0, n); if (n <= 0) clearInterval(iv); }, 1000);
@@ -820,6 +941,10 @@
     else send({ t: 'start', killsToWin: state.killsToWin });
   };
   $('btn-ducks').onclick = onDucks;
+  const sendSettings = () => send({ t: 'settings', gameMode: $('sel-mode').value, oneShot: $('sel-life').value === 'one' });
+  $('sel-mode').onchange = sendSettings;
+  $('sel-life').onchange = sendSettings;
+  $('btn-team').onclick = () => send({ t: 'team' });
   // Sin giroscopio: en el entrenamiento se dispara tocando el pato
   $('scr-game').addEventListener('pointerdown', (e) => {
     if (state.mode !== 'ducks' || Ducks.gyro || e.target.closest('button') || e.target.closest('.modal')) return;
@@ -831,19 +956,33 @@
 
   // Salir: hay que mantener pulsado 1,5 s para no salir sin querer
   const exitBtn = $('btn-exit');
-  let exitTimer = null;
+  const EXIT_MS = 1500;
+  let exitStartAt = 0, exitRaf = 0;
+  // el relleno se anima desde JavaScript (no con transiciones CSS) para que funcione igual en todos los móviles
+  function exitTick() {
+    if (!exitStartAt) return;
+    const p = Math.min(1, (performance.now() - exitStartAt) / EXIT_MS);
+    $('exit-fill').style.transform = 'scaleY(' + p + ')';
+    if (p >= 1) { exitStartAt = 0; if (navigator.vibrate) navigator.vibrate(60); leaveGame(); return; }
+    exitRaf = requestAnimationFrame(exitTick);
+  }
   function exitStart(e) {
     e.preventDefault();
-    exitBtn.classList.add('holding');
+    if (exitStartAt) return;
     $('exit-hint').textContent = state.mode === 'host' ? 'Mantén pulsado: la partida terminará para todos' : 'Mantén pulsado para salir';
     $('exit-hint').classList.add('show');
-    exitTimer = setTimeout(leaveGame, 1500);
+    exitStartAt = performance.now();
+    cancelAnimationFrame(exitRaf);
+    exitRaf = requestAnimationFrame(exitTick);
   }
   function exitCancel() {
-    clearTimeout(exitTimer);
-    exitBtn.classList.remove('holding');
+    if (!exitStartAt) return;
+    exitStartAt = 0;
+    cancelAnimationFrame(exitRaf);
+    $('exit-fill').style.transform = 'scaleY(0)';
     setTimeout(() => $('exit-hint').classList.remove('show'), 600);
   }
+  exitBtn.addEventListener('contextmenu', (e) => e.preventDefault());
   exitBtn.addEventListener('touchstart', exitStart, { passive: false });
   exitBtn.addEventListener('mousedown', exitStart);
   ['touchend', 'touchcancel', 'mouseup', 'mouseleave'].forEach((ev) => exitBtn.addEventListener(ev, exitCancel));
@@ -870,7 +1009,7 @@
   window.addEventListener('resize', () => state.detections.length && draw());
 
   // Exponer para pruebas
-  window.CamShooter = { state, signature, similarity, identify, CFG, WEAPONS };
+  window.CamShooter = { state, signature, similarity, identify, CFG, WEAPONS, send };
 
   loadModel();
 })();

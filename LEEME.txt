@@ -22,3 +22,10 @@ Entrenamiento con patos:
 - Gira el móvil para apuntar: los patos están "a tu alrededor" y las flechas del borde te dicen hacia dónde girar.
 - Si tu móvil no tiene giroscopio (o no das permiso), los patos cruzan la pantalla y disparas tocándolos.
 - Pato normal 100 puntos, pato dorado 300. Las rachas suman extra. Se guarda tu récord.
+
+Opciones de la sala (las elige el anfitrión):
+- Modo de juego: "Todos contra todos" o "Por equipos (3 rondas)".
+  En equipos hay Rojo y Azul. Cada uno puede pulsar "Cambiar de equipo" en la sala.
+  Si te eliminan, quedas fuera hasta la siguiente ronda. Gana la ronda el equipo que elimina a todos los rivales.
+  Gana la partida el primero que gana 2 rondas. No hay fuego amigo: a tus compañeros los ves en azul claro.
+- Daño: "Con vida" (cada arma quita lo suyo) o "Un solo disparo" (un impacto = eliminado).
