@@ -182,11 +182,8 @@
       const sc = similarity(sig, p.sig);
       if (sc > bestScore) { bestScore = sc; best = id; }
     }
+    // Solo cuenta quien se parece de verdad a un jugador registrado: los demás (gente que pasa) se ignoran
     if (bestScore >= CFG.matchThreshold) return { id: best, score: bestScore };
-    // Si solo hay un rival posible (por ejemplo, partida de 2), cualquier persona en la mira es él
-    const rivals = Object.keys(state.roster).filter((id) => id !== state.myId &&
-      !(state.gameMode === 'teams' && state.roster[id].team === (state.roster[state.myId] || {}).team));
-    if (rivals.length === 1 && Object.keys(state.roster).length === 2) return { id: rivals[0], score: bestScore, solo: true };
     return { id: null, score: bestScore };
   }
 
@@ -677,7 +674,7 @@
         const mate = state.gameMode === 'teams' && teamOf(d.match.id) === teamOf(state.myId);
         color = st && st.alive === false ? '#888' : mate ? '#4dd2ff' : '#ff3b3b';
         label = (mate ? '🛡 ' : '') + nameOf(d.match.id) + (st ? (st.alive === false ? '  fuera' : '  ' + st.hp + '♥') : '');
-      } else label = '¿?';
+      } else label = 'No es jugador';
       // recuadro del cuerpo entero: relleno suave + borde fino + esquinas marcadas
       octx.save();
       octx.globalAlpha = d === aimed ? 0.28 : 0.14;
