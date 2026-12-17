@@ -9,7 +9,6 @@
 
   // ---------- Ajustes del juego ----------
   const CFG = {
-    peerPrefix: 'camshooter-v1-',
     maxHp: 100,
     damage: 25,
     magazine: 8,
@@ -240,121 +239,67 @@
     afterRegister();
   }
 
-  // ---------- Red (PeerJS) ----------
-  let peer = null;
-  const conns = {};      // solo host: peerId -> conn
-  let hostConn = null;   // solo cliente
-
+  // ---------- Red (servidor de mensajes, ver net.js) ----------
+  let netReady = false;
   function randomCode() {
     const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     let s = ''; for (let i = 0; i < 4; i++) s += A[Math.floor(Math.random() * A.length)];
     return s;
   }
-
-  // Servidores para que los móviles se encuentren aunque estén en redes distintas (wifi / datos)
-  const PEER_OPTS = {
-    debug: 1,
-    config: {
-      iceServers: [
-        { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
-        { urls: 'stun:stun.cloudflare.com:3478' },
-        { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' },
-        { urls: ['turn:eu-0.turn.peerjs.com:3478?transport=tcp', 'turn:us-0.turn.peerjs.com:3478?transport=tcp'], username: 'peerjs', credential: 'peerjsp' },
-      ].concat(Array.isArray(window.CAMSHOOTER_TURN) ? window.CAMSHOOTER_TURN : []),
-    },
-  };
   function connStatus(t) { $('lobby-msg').textContent = t; }
-
-  function startHost() {
-    return new Promise((resolve, reject) => {
-      const code = randomCode();
-      peer = new Peer(CFG.peerPrefix + code, PEER_OPTS);
-      peer.on('open', () => {
-        state.code = code;
-        state.myId = 'host';
-        resolve();
-      });
-      peer.on('error', (e) => {
-        if (e.type === 'unavailable-id') { peer.destroy(); startHost().then(resolve, reject); }
-        else if (!state.code) { console.error(e); reject(connErr('server')); }
-        else netError(e);
-      });
-      peer.on('connection', (conn) => {
-        conn.on('open', () => { conns[conn.peer] = conn; });
-        conn.on('data', (msg) => hostHandle(conn.peer, msg));
-        conn.on('close', () => removePlayer(conn.peer));
-        conn.on('error', () => removePlayer(conn.peer));
-      });
-      peer.on('disconnected', () => { try { peer.reconnect(); } catch (_) {} });
-    });
-  }
 
   // Errores de conexión explicados para el jugador
   function connErr(kind, code) {
     const msgs = {
-      server: ['Sin conexión al servidor de partidas', 'Este móvil no consigue llegar al servidor que pone en contacto a los jugadores. Comprueba que tienes internet (abre otra web) y pulsa Reintentar.'],
+      server: ['Sin conexión al servidor de partidas', 'Este móvil no consigue llegar al servidor de partidas. Comprueba que tienes internet (abre otra web) y pulsa Reintentar. Si estás en una wifi de empresa o de colegio, prueba con datos móviles.'],
       nogame: ['No existe la partida ' + code, 'Revisa que el código es el que sale en el móvil del anfitrión, y que el anfitrión sigue en la pantalla de la sala (si cierra o recarga la web, la partida desaparece).'],
-      nat: ['El móvil del anfitrión no responde', 'La partida existe, pero los dos móviles no consiguen conectarse entre ellos. Suele pasar cuando uno va con datos móviles y el otro con wifi, o con wifis que bloquean juegos. Solución rápida: conectad los dos móviles a la misma wifi (o compartid datos desde un móvil al otro) y pulsad Reintentar.'],
     };
-    const e = new Error(msgs[kind][1]);
-    e.title = msgs[kind][0];
-    e.kind = kind;
-    return e;
+    const m = msgs[kind] || msgs.server;
+    return Object.assign(new Error(m[1]), { title: m[0], kind });
   }
 
-  function startClient(code) {
-    return new Promise((resolve, reject) => {
-      if (peer) { try { peer.destroy(); } catch (_) {} }
-      peer = new Peer(PEER_OPTS);
-      let done = false, stage = 'server';
-      const fail = (err) => { if (done) return; done = true; clearTimeout(timer); try { peer.destroy(); } catch (_) {} reject(err); };
-      const timer = setTimeout(() => fail(connErr(stage === 'server' ? 'server' : 'nat', code)), 25000);
-      connStatus('Conectando con el servidor de partidas…');
-      peer.on('open', () => {
-        stage = 'search';
-        connStatus('Buscando la partida ' + code + '…');
-        hostConn = peer.connect(CFG.peerPrefix + code, { reliable: true });
-        // Si en 4 s no hay error de "no existe", la partida existe y estamos enlazando los móviles
-        setTimeout(() => { if (!done) { stage = 'link'; connStatus('Partida encontrada. Conectando con el móvil del anfitrión… (puede tardar unos segundos)'); } }, 4000);
-        const pc = () => hostConn && hostConn.peerConnection;
-        const watch = setInterval(() => {
-          if (done) return clearInterval(watch);
-          const p = pc();
-          if (p && (p.iceConnectionState === 'failed')) { clearInterval(watch); fail(connErr('nat', code)); }
-        }, 500);
-        hostConn.on('open', () => {
-          if (done) return;
-          done = true; clearTimeout(timer); clearInterval(watch);
-          state.code = code;
-          state.myId = peer.id;
-          hostConn.send({ t: 'join', name: state.name, sig: state.mySig, thumb: state.myThumb });
-          resolve();
-        });
-        hostConn.on('data', clientHandle);
-        hostConn.on('error', () => fail(connErr('nat', code)));
-        hostConn.on('close', () => {
-          if (!done) return fail(connErr('nat', code));
+  async function startHost() {
+    const code = randomCode();
+    try {
+      await Net.host(code, {
+        onStatus: connStatus,
+        onMsg: (from, msg) => hostHandle(from, msg),
+        onLeave: (id) => removePlayer(id),
+      });
+    } catch (e) { console.error(e); throw connErr('server'); }
+    state.code = code;
+    state.myId = 'host';
+    netReady = true;
+  }
+
+  async function startClient(code) {
+    let id;
+    try {
+      id = await Net.join(code, {
+        onStatus: connStatus,
+        onMsg: clientHandle,
+        onLost: () => {
           if (leaving) return;
-          toast('Se ha perdido la conexión con la partida'); leaving = true; setTimeout(() => location.reload(), 2500);
-        });
+          toast('El anfitrión ha cerrado la partida'); feed('Se ha perdido la conexión con el anfitrión');
+          leaving = true; setTimeout(() => location.reload(), 3000);
+        },
       });
-      peer.on('error', (e) => {
-        console.error(e);
-        if (!done) fail(e.type === 'peer-unavailable' ? connErr('nogame', code) : connErr(stage === 'server' ? 'server' : 'nat', code));
-        else netError(e);
-      });
-    });
+    } catch (e) { console.error(e); throw connErr(e.kind || 'server', code); }
+    state.code = code;
+    state.myId = id;
+    netReady = true;
+    Net.toHost({ t: 'join', name: state.name, sig: state.mySig, thumb: state.myThumb });
   }
 
   function send(msg) {
     if (state.mode === 'host') hostHandle('host', msg);
-    else if (state.mode === 'client' && hostConn) hostConn.send(msg);
+    else if (state.mode === 'client' && netReady) Net.toHost(msg);
     else if (state.mode === 'practice') practiceHandle(msg);
   }
 
   // --- Lógica del host (es quien manda) ---
   function broadcast(msg) {
-    for (const c of Object.values(conns)) { try { c.send(msg); } catch (_) {} }
+    if (netReady) Net.toAll(msg);
     clientHandle(msg);
   }
   function sendRoster() { broadcast({ t: 'roster', roster: state.roster }); }
@@ -446,7 +391,7 @@
   function removePlayer(id) {
     if (!state.roster[id]) return;
     const name = state.roster[id].name;
-    delete state.roster[id]; delete state.stats[id]; delete conns[id];
+    delete state.roster[id]; delete state.stats[id];
     sendRoster(); sendStats();
     checkRoundEnd();
     broadcast({ t: 'feed', text: name + ' se ha ido' });
@@ -1046,7 +991,7 @@
   ['touchend', 'touchcancel', 'mouseup', 'mouseleave'].forEach((ev) => exitBtn.addEventListener(ev, exitCancel));
   function leaveGame() {
     leaving = true;
-    try { if (hostConn) hostConn.close(); if (peer) peer.destroy(); } catch (_) {}
+    try { if (netReady) Net.close(); } catch (_) {}
     stopCamera();
     location.href = location.pathname;
   }

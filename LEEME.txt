@@ -15,7 +15,9 @@ Cómo se juega:
 - Antes de empezar eliges arma: Rápida (15 balas, 5 impactos = baja), Equilibrada (8 balas, 3 impactos) o Potente (6 balas, 2 impactos). Reapareces a los 5 segundos. Gana quien llegue antes a las bajas elegidas.
 - Para salir de la partida, mantén pulsado el botón ⏻ (arriba a la derecha) durante 1,5 segundos.
 
-Consejos: cada jugador con ropa de un color distinto, buena luz, y mejor todos en la misma wifi.
+Consejos: cada jugador con ropa de un color distinto y buena luz.
+Conexión: los móviles se comunican a través de un servidor de mensajes público y gratuito (sin cuentas),
+así que funciona con cualquier wifi o con datos móviles. Los mensajes van cifrados con el código de la partida.
 
 Entrenamiento con patos:
 - Pulsa "Entrenamiento con patos". Tienes 60 segundos para cazar todos los que puedas.
