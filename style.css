@@ -137,3 +137,6 @@ table.sb tr.out td { opacity: .5; }
 table.sb td img { width: 22px; height: 38px; object-fit: cover; border-radius: 4px; vertical-align: middle; margin-right: 6px; background: #000; }
 table.sb .teamrow td { border-top: 0; padding-top: 10px; font-weight: 900; font-size: 15px; }
 .st-ok { color: #2fd16b; } .st-out { color: #ff5a5a; }
+.connerr { display: flex; flex-direction: column; gap: 8px; background: #2a1212; border: 1px solid #ff5a5a; border-radius: 12px; padding: 12px; }
+.connerr b { color: #ff8a7a; font-size: 17px; }
+.connerr p { margin: 0; font-size: 14px; color: #f1d6d2; line-height: 1.4; }

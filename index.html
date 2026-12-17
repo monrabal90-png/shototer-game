@@ -86,6 +86,12 @@
     </label>
     <button id="btn-start" class="big">Empezar partida</button>
     <p id="lobby-msg" class="msg"></p>
+    <div id="conn-error" class="connerr hidden">
+      <b id="conn-error-title">No se ha podido conectar</b>
+      <p id="conn-error-text"></p>
+      <button id="btn-retry" class="big">Reintentar</button>
+      <button id="btn-home" class="ghost">Volver al inicio</button>
+    </div>
   </div>
 </section>
 
@@ -126,6 +132,7 @@
 <script src="lib/tf.min.js"></script>
 <script src="lib/coco-ssd.min.js"></script>
 <script src="lib/peerjs.min.js"></script>
+<script src="config.js"></script>
 <script src="ducks.js"></script>
 <script src="app.js"></script>
 </body>

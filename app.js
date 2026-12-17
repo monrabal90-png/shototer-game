@@ -251,10 +251,24 @@
     return s;
   }
 
+  // Servidores para que los móviles se encuentren aunque estén en redes distintas (wifi / datos)
+  const PEER_OPTS = {
+    debug: 1,
+    config: {
+      iceServers: [
+        { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
+        { urls: 'stun:stun.cloudflare.com:3478' },
+        { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' },
+        { urls: ['turn:eu-0.turn.peerjs.com:3478?transport=tcp', 'turn:us-0.turn.peerjs.com:3478?transport=tcp'], username: 'peerjs', credential: 'peerjsp' },
+      ].concat(Array.isArray(window.CAMSHOOTER_TURN) ? window.CAMSHOOTER_TURN : []),
+    },
+  };
+  function connStatus(t) { $('lobby-msg').textContent = t; }
+
   function startHost() {
     return new Promise((resolve, reject) => {
       const code = randomCode();
-      peer = new Peer(CFG.peerPrefix + code, { debug: 1 });
+      peer = new Peer(CFG.peerPrefix + code, PEER_OPTS);
       peer.on('open', () => {
         state.code = code;
         state.myId = 'host';
@@ -262,7 +276,8 @@
       });
       peer.on('error', (e) => {
         if (e.type === 'unavailable-id') { peer.destroy(); startHost().then(resolve, reject); }
-        else { console.error(e); reject(e); netError(e); }
+        else if (!state.code) { console.error(e); reject(connErr('server')); }
+        else netError(e);
       });
       peer.on('connection', (conn) => {
         conn.on('open', () => { conns[conn.peer] = conn; });
@@ -274,25 +289,58 @@
     });
   }
 
+  // Errores de conexión explicados para el jugador
+  function connErr(kind, code) {
+    const msgs = {
+      server: ['Sin conexión al servidor de partidas', 'Este móvil no consigue llegar al servidor que pone en contacto a los jugadores. Comprueba que tienes internet (abre otra web) y pulsa Reintentar.'],
+      nogame: ['No existe la partida ' + code, 'Revisa que el código es el que sale en el móvil del anfitrión, y que el anfitrión sigue en la pantalla de la sala (si cierra o recarga la web, la partida desaparece).'],
+      nat: ['El móvil del anfitrión no responde', 'La partida existe, pero los dos móviles no consiguen conectarse entre ellos. Suele pasar cuando uno va con datos móviles y el otro con wifi, o con wifis que bloquean juegos. Solución rápida: conectad los dos móviles a la misma wifi (o compartid datos desde un móvil al otro) y pulsad Reintentar.'],
+    };
+    const e = new Error(msgs[kind][1]);
+    e.title = msgs[kind][0];
+    e.kind = kind;
+    return e;
+  }
+
   function startClient(code) {
     return new Promise((resolve, reject) => {
-      peer = new Peer({ debug: 1 });
-      let done = false;
-      const timer = setTimeout(() => { if (!done) { done = true; reject(new Error('No se encuentra la partida ' + code + '.')); } }, 12000);
+      if (peer) { try { peer.destroy(); } catch (_) {} }
+      peer = new Peer(PEER_OPTS);
+      let done = false, stage = 'server';
+      const fail = (err) => { if (done) return; done = true; clearTimeout(timer); try { peer.destroy(); } catch (_) {} reject(err); };
+      const timer = setTimeout(() => fail(connErr(stage === 'server' ? 'server' : 'nat', code)), 25000);
+      connStatus('Conectando con el servidor de partidas…');
       peer.on('open', () => {
+        stage = 'search';
+        connStatus('Buscando la partida ' + code + '…');
         hostConn = peer.connect(CFG.peerPrefix + code, { reliable: true });
+        // Si en 4 s no hay error de "no existe", la partida existe y estamos enlazando los móviles
+        setTimeout(() => { if (!done) { stage = 'link'; connStatus('Partida encontrada. Conectando con el móvil del anfitrión… (puede tardar unos segundos)'); } }, 4000);
+        const pc = () => hostConn && hostConn.peerConnection;
+        const watch = setInterval(() => {
+          if (done) return clearInterval(watch);
+          const p = pc();
+          if (p && (p.iceConnectionState === 'failed')) { clearInterval(watch); fail(connErr('nat', code)); }
+        }, 500);
         hostConn.on('open', () => {
-          done = true; clearTimeout(timer);
+          if (done) return;
+          done = true; clearTimeout(timer); clearInterval(watch);
           state.code = code;
           state.myId = peer.id;
           hostConn.send({ t: 'join', name: state.name, sig: state.mySig, thumb: state.myThumb });
           resolve();
         });
         hostConn.on('data', clientHandle);
-        hostConn.on('close', () => { toast('Se ha perdido la conexión con la partida'); leaving = true; setTimeout(() => location.reload(), 2500); });
+        hostConn.on('error', () => fail(connErr('nat', code)));
+        hostConn.on('close', () => {
+          if (!done) return fail(connErr('nat', code));
+          if (leaving) return;
+          toast('Se ha perdido la conexión con la partida'); leaving = true; setTimeout(() => location.reload(), 2500);
+        });
       });
       peer.on('error', (e) => {
-        if (!done) { done = true; clearTimeout(timer); reject(e.type === 'peer-unavailable' ? new Error('No existe ninguna partida con el código ' + code + '.') : e); }
+        console.error(e);
+        if (!done) fail(e.type === 'peer-unavailable' ? connErr('nogame', code) : connErr(stage === 'server' ? 'server' : 'nat', code));
         else netError(e);
       });
     });
@@ -536,6 +584,8 @@
   async function afterRegister() {
     $('lobby-msg').textContent = 'Conectando…';
     show('lobby');
+    state.connError = null;
+    $('conn-error').classList.add('hidden');
     try {
       if (state.mode === 'host') {
         await startHost();
@@ -547,7 +597,12 @@
       }
       $('lobby-msg').textContent = state.mode === 'host' ? 'Cuando estéis todos, pulsa Empezar.' : 'Esperando a que el creador empiece la partida…';
     } catch (e) {
-      $('lobby-msg').textContent = (e && e.message) || 'Error de conexión';
+      state.connError = e;
+      $('lobby-msg').textContent = '';
+      $('conn-error-title').textContent = (e && e.title) || 'No se ha podido conectar';
+      $('conn-error-text').textContent = (e && e.message) || 'Error de conexión';
+      $('conn-error').classList.remove('hidden');
+      if (navigator.vibrate) navigator.vibrate(200);
     }
     $('lobby-code').textContent = state.code || '----';
     const isHost = state.mode === 'host';
@@ -574,6 +629,7 @@
     const n = { A: 0, B: 0 }; ids.forEach((id) => teamOf(id) && n[teamOf(id)]++);
     const teamsOk = !teams || (n.A > 0 && n.B > 0);
     $('btn-start').disabled = ids.length < 2 || !teamsOk;
+    if (state.connError) return;   // no tapar el aviso de error
     const rules = (teams ? 'Por equipos, 3 rondas' : 'Todos contra todos') + ' · ' + (state.oneShot ? 'un solo disparo' : 'con vida');
     if (state.mode === 'host' && ids.length < 2) $('lobby-msg').textContent = 'Código: ' + state.code + '. Esperando a otro jugador…';
     else if (state.mode === 'host' && !teamsOk) $('lobby-msg').textContent = 'Cada equipo necesita al menos un jugador.';
@@ -941,6 +997,8 @@
     else send({ t: 'start', killsToWin: state.killsToWin });
   };
   $('btn-ducks').onclick = onDucks;
+  $('btn-retry').onclick = () => afterRegister();   // reintenta sin repetir la foto
+  $('btn-home').onclick = () => { leaving = true; location.href = location.pathname; };
   const sendSettings = () => send({ t: 'settings', gameMode: $('sel-mode').value, oneShot: $('sel-life').value === 'one' });
   $('sel-mode').onchange = sendSettings;
   $('sel-life').onchange = sendSettings;
