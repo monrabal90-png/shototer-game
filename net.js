@@ -73,7 +73,7 @@
       let lastErr;
       for (const url of BROKERS) {
         h.onStatus && h.onStatus('Conectando con el servidor de partidas…');
-        try { client = await connect(url, { clientId: 'cs_h_' + rid(), will }); break; } catch (e) { lastErr = e; }
+        try { client = await connect(url, { clientId: 'cs_h_' + rid(), will }); window.Net.broker = url; break; } catch (e) { lastErr = e; }
       }
       if (!client) throw Object.assign(new Error('server'), { kind: 'server', cause: lastErr });
       keepAlive(client);

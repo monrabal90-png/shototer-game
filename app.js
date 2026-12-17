@@ -1015,4 +1015,14 @@
   window.CamShooter = { state, signature, similarity, identify, CFG, WEAPONS, send };
 
   loadModel();
+
+  // Diagnóstico: abrir la web con ?test=red comprueba la conexión con el servidor de partidas
+  if (new URLSearchParams(location.search).get('test') === 'red') {
+    const out = (t) => { $('home-msg').textContent = t; };
+    out('Probando conexión con el servidor de partidas…');
+    const t0 = performance.now();
+    Net.host('T' + Math.random().toString(36).slice(2, 5).toUpperCase(), { onMsg() {}, onLeave() {} })
+      .then(() => { out('Conexión OK con ' + Net.broker.split('/')[2] + ' en ' + Math.round(performance.now() - t0) + ' ms'); Net.close(); })
+      .catch(() => out('Sin conexión con ningún servidor de partidas'));
+  }
 })();
